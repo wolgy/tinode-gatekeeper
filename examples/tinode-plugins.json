@@ -1,0 +1,25 @@
+{
+  "_comment": "Add this 'plugins' array to your Tinode server config (working.config / tinode.conf, or mount a full config via EXT_CONFIG). It points Tinode at the gatekeeper's gRPC endpoint and routes only {acc} packets to it.",
+
+  "plugins": [
+    {
+      "enabled": true,
+      "name": "gatekeeper",
+
+      "// timeout": "microseconds to wait for the plugin before giving up",
+      "timeout": 20000,
+
+      "// filters": "Send {acc} packets to the plugin via FireHose. The plugin itself only gates user_id=='new' (registration) and lets account updates pass through.",
+      "filters": {
+        "fire_hose": "acc"
+      },
+
+      "// failure_code": "What Tinode does if the plugin is unreachable/errors. 403 = FAIL CLOSED: block registration when the gatekeeper is down (recommended for invite-only). Use 0 to fail open.",
+      "failure_code": 403,
+      "failure_text": "registration is temporarily unavailable",
+
+      "// service_addr": "Where the gatekeeper gRPC server listens. tcp://host:port or unix://path.",
+      "service_addr": "tcp://127.0.0.1:40051"
+    }
+  ]
+}
