@@ -85,6 +85,10 @@
       host: window.location.host,           // same origin as the chat server
       apiKey: API_KEY,
       secure: window.location.protocol === "https:",
+      // Long-polling (plain HTTPS) instead of WebSocket: registration is a
+      // one-shot op where compatibility matters more than efficiency, and many
+      // restricted networks block the WS upgrade while plain HTTPS still works.
+      transport: "lp",
       persist: false
     }, undefined);
 
@@ -107,7 +111,9 @@
       })
       .catch(function (err) {
         // Gatekeeper rejects (403) surface here, e.g. "invalid or expired invite code".
-        show("err", "注册失败:" + (err && err.message ? err.message : "未知错误"));
+        var detail = err && (err.message || err.text || (err.code ? ("code " + err.code) : ""));
+        if (!detail) { detail = "无法连接服务器(可能网络/防火墙阻断,请尝试代理)"; }
+        show("err", "注册失败:" + detail);
         btn.disabled = false;
       })
       .finally(function () { try { tinode.disconnect(); } catch (_) {} });
