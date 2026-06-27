@@ -70,7 +70,9 @@
   var btn = document.getElementById("submit");
   var msgEl = document.getElementById("msg");
 
-  function show(kind, html) { msgEl.className = "msg " + kind; msgEl.innerHTML = html; }
+  // textContent, not innerHTML: ctrl.text / err.message come from the server and
+  // this page is served to untrusted users — never let them inject markup.
+  function show(kind, text) { msgEl.className = "msg " + kind; msgEl.textContent = text; }
 
   if (!Tinode) { show("err", "无法加载 Tinode SDK(lib/tinode.prod.js)。"); btn.disabled = true; }
 
@@ -110,8 +112,14 @@
           show("err", "注册未完成:" + (ctrl.text || ("code " + ctrl.code)));
           btn.disabled = false;
         } else {
-          var origin = window.location.origin + "/";
-          show("ok", "✓ 账号创建成功!现在可以 <a href=\"" + origin + "\">前往聊天并登录</a>(用刚才的用户名和密码)。");
+          // Build the success message with a real anchor (no innerHTML).
+          msgEl.className = "msg ok";
+          msgEl.textContent = "✓ 账号创建成功!现在可以 ";
+          var a = document.createElement("a");
+          a.href = window.location.origin + "/";
+          a.textContent = "前往聊天并登录";
+          msgEl.appendChild(a);
+          msgEl.appendChild(document.createTextNode("(用刚才的用户名和密码)。"));
         }
       })
       .catch(function (err) {
