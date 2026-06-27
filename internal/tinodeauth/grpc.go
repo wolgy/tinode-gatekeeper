@@ -44,7 +44,7 @@ func (g *GRPC) Validate(ctx context.Context, user, pass string) (string, error) 
 	if err := stream.Send(&pbx.ClientMsg{Message: &pbx.ClientMsg_Hi{Hi: &pbx.ClientHi{
 		Id: "hi", Ver: "0.22", UserAgent: "gatekeeper-admin", Lang: "en",
 	}}}); err != nil {
-		return "", err
+		return "", fmt.Errorf("send hi: %w", err)
 	}
 	if _, err := stream.Recv(); err != nil { // {ctrl} reply to hi
 		return "", fmt.Errorf("hi: %w", err)
@@ -54,7 +54,7 @@ func (g *GRPC) Validate(ctx context.Context, user, pass string) (string, error) 
 	if err := stream.Send(&pbx.ClientMsg{Message: &pbx.ClientMsg_Login{Login: &pbx.ClientLogin{
 		Id: "login", Scheme: "basic", Secret: []byte(user + ":" + pass),
 	}}}); err != nil {
-		return "", err
+		return "", fmt.Errorf("send login: %w", err)
 	}
 	resp, err := stream.Recv()
 	if err != nil {

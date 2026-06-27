@@ -24,8 +24,12 @@ type Manager struct {
 	now func() time.Time // injectable for tests
 }
 
-// New returns a Manager signing with key and issuing tokens valid for ttl.
+// New returns a Manager signing with key and issuing tokens valid for ttl. It
+// panics on an empty key: an unset signing secret would make every token forgeable.
 func New(key string, ttl time.Duration) *Manager {
+	if key == "" {
+		panic("session: signing key must not be empty")
+	}
 	return &Manager{key: []byte(key), ttl: ttl, now: time.Now}
 }
 

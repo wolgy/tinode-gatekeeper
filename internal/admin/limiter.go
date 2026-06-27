@@ -26,6 +26,12 @@ func (l *limiter) prune(key string, nowSec int64) []int64 {
 			kept = append(kept, ts)
 		}
 	}
+	// Drop the key entirely once it has no live failures, so the map can't grow
+	// unbounded under a scan from many distinct IPs (the panel is public-facing).
+	if len(kept) == 0 {
+		delete(l.fails, key)
+		return nil
+	}
 	l.fails[key] = kept
 	return kept
 }
