@@ -89,6 +89,7 @@ func durationEnv(key string, def time.Duration) time.Duration {
 		if d, err := time.ParseDuration(v); err == nil {
 			return d
 		}
+		log.Printf("gatekeeper: %s=%q is not a valid duration, using default %s", key, v, def)
 	}
 	return def
 }

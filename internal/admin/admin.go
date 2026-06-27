@@ -8,6 +8,8 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
+	"io"
 	"net"
 	"net/http"
 	"strings"
@@ -85,10 +87,23 @@ func (s *Server) Handler() http.Handler {
 
 // ---- auth helpers ----
 
+// clientIP returns the throttle key for the request. The admin API listens only
+// on loopback (Caddy is the sole caller), so when the peer is loopback we trust
+// the leftmost X-Forwarded-For entry Caddy sets — otherwise every proxied request
+// shares one key and the login throttle becomes a self-DoS. Direct (non-proxied)
+// requests can't reach us to spoof XFF.
 func clientIP(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		host = r.RemoteAddr
+	}
+	if host == "127.0.0.1" || host == "::1" {
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			if i := strings.IndexByte(xff, ','); i != -1 {
+				return strings.TrimSpace(xff[:i])
+			}
+			return strings.TrimSpace(xff)
+		}
 	}
 	return host
 }
@@ -147,7 +162,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	login, err := s.auth.Validate(r.Context(), req.User, req.Pass)
-	if err == tinodeauth.ErrInvalidCredentials {
+	if errors.Is(err, tinodeauth.ErrInvalidCredentials) {
 		s.limiter.fail(ip)
 		writeErr(w, http.StatusUnauthorized, "用户名或密码错误,或无管理员权限")
 		return
@@ -182,6 +197,8 @@ func (s *Server) logout(w http.ResponseWriter, _ *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+// me reports the current web-session identity. It only honors the session cookie
+// (not the static Bearer, which is for the gk-invite CLI, not the browser panel).
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	login, ok := s.sessionLogin(r)
 	if !ok {
@@ -202,7 +219,12 @@ type createReq struct {
 
 func (s *Server) create(w http.ResponseWriter, r *http.Request) {
 	var req createReq
-	_ = json.NewDecoder(r.Body).Decode(&req)
+	// An empty body means "all defaults" (gk-invite sends `{}`); a non-empty but
+	// malformed body is a client error, not a silent random-code generation.
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		writeErr(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
 	maxUses := 1
 	if req.MaxUses != nil {
 		maxUses = *req.MaxUses
