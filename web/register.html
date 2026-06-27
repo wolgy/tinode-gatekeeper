@@ -55,6 +55,11 @@
 <script>
 (function () {
   "use strict";
+  // Prefill the invite code from ?code= (so admin-shared links are one-click).
+  try {
+    var _qcode = new URLSearchParams(window.location.search).get("code");
+    if (_qcode) { document.getElementById("code").value = _qcode.trim().toUpperCase(); }
+  } catch (_) {}
   // tinode-sdk UMD exposes the global `tinode`; the class is `tinode.Tinode`.
   var Tinode = window.tinode && window.tinode.Tinode;
   // Default Tinode demo API key (matches stock server api_key_salt).

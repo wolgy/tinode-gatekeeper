@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>邀请码管理 · Tinode</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f4f5f7; --fg:#1c1e21; --card:#fff; --line:#dadde1; --muted:#6b7280; --pri:#2d88ff; }
+  @media (prefers-color-scheme: dark){ :root{ --bg:#18191a; --fg:#e4e6eb; --card:#242526; --line:#3a3b3c; --muted:#9aa0a6; } }
+  * { box-sizing: border-box; }
+  body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; margin:0; background:var(--bg); color:var(--fg); }
+  .wrap { max-width:920px; margin:0 auto; padding:24px 16px 60px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; margin-bottom:18px; box-shadow:0 6px 24px rgba(0,0,0,.06); }
+  h1 { font-size:20px; margin:0 0 16px; }
+  h2 { font-size:15px; margin:0 0 12px; }
+  label { display:block; font-size:12px; color:var(--muted); margin:10px 0 4px; }
+  input, select { width:100%; padding:10px 11px; font-size:14px; border:1px solid var(--line); border-radius:8px; background:transparent; color:var(--fg); outline:none; }
+  input:focus, select:focus { border-color:var(--pri); }
+  button { padding:10px 14px; font-size:14px; font-weight:600; color:#fff; background:var(--pri); border:none; border-radius:8px; cursor:pointer; }
+  button.ghost { background:transparent; color:var(--pri); border:1px solid var(--line); }
+  button.danger { background:transparent; color:#d11; border:1px solid var(--line); }
+  button:disabled { opacity:.55; cursor:default; }
+  .row { display:flex; gap:12px; flex-wrap:wrap; align-items:flex-end; }
+  .row > div { flex:1; min-width:120px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th, td { text-align:left; padding:9px 8px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { color:var(--muted); font-weight:600; }
+  td.code { font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-weight:600; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; }
+  .pill.ok { background:#e6f6ea; color:#1a7f37; }
+  .pill.off { background:#f1f1f1; color:#666; }
+  @media (prefers-color-scheme: dark){ .pill.ok{background:#16301d;} .pill.off{background:#333;color:#bbb;} }
+  .msg { font-size:13px; padding:9px 11px; border-radius:8px; margin-top:12px; display:none; }
+  .msg.err { display:block; background:#ffe9e9; color:#b40000; }
+  .msg.ok { display:block; background:#e6f6ea; color:#1a7f37; }
+  @media (prefers-color-scheme: dark){ .msg.err{background:#3a1f1f;} .msg.ok{background:#16301d;} }
+  .topbar { display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; }
+  .muted { color:var(--muted); font-size:12px; }
+  .actions { display:flex; gap:6px; }
+  #login { max-width:360px; margin:8vh auto 0; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- LOGIN VIEW -->
+  <form id="login" class="card hidden" autocomplete="on">
+    <h1>邀请码管理</h1>
+    <p class="muted">用你的 Tinode 账号登录</p>
+    <label>用户名</label>
+    <input id="lg-user" name="username" autocomplete="username" required>
+    <label>密码</label>
+    <input id="lg-pass" name="current-password" type="password" autocomplete="current-password" required>
+    <div style="margin-top:16px"><button id="lg-btn" type="submit" style="width:100%">登录</button></div>
+    <div class="msg" id="lg-msg"></div>
+  </form>
+
+  <!-- PANEL VIEW -->
+  <div id="panel" class="hidden">
+    <div class="topbar">
+      <h1 style="margin:0">邀请码管理</h1>
+      <div class="muted">已登录:<b id="who"></b> · <a href="#" id="logout">退出</a></div>
+    </div>
+
+    <div class="card">
+      <h2>生成邀请码</h2>
+      <div class="row">
+        <div>
+          <label>使用次数</label>
+          <select id="g-uses">
+            <option value="1">单次</option>
+            <option value="n">自定义次数</option>
+            <option value="0">无限</option>
+          </select>
+        </div>
+        <div id="g-uses-n-wrap" class="hidden">
+          <label>次数</label>
+          <input id="g-uses-n" type="number" min="2" value="5">
+        </div>
+        <div>
+          <label>有效期</label>
+          <select id="g-ttl">
+            <option value="0">永久</option>
+            <option value="86400">1 天</option>
+            <option value="604800" selected>7 天</option>
+            <option value="2592000">30 天</option>
+            <option value="custom">自定义(天)</option>
+          </select>
+        </div>
+        <div id="g-ttl-d-wrap" class="hidden">
+          <label>天数</label>
+          <input id="g-ttl-d" type="number" min="1" value="14">
+        </div>
+        <div>
+          <label>备注(可选)</label>
+          <input id="g-note" maxlength="60" placeholder="例如:朋友 / 团队">
+        </div>
+        <div style="flex:0 0 auto">
+          <label>&nbsp;</label>
+          <button id="g-btn" type="button">生成</button>
+        </div>
+      </div>
+      <div class="msg" id="g-msg"></div>
+    </div>
+
+    <div class="card">
+      <div class="topbar">
+        <h2 style="margin:0">所有邀请码</h2>
+        <button class="ghost" id="refresh" type="button">刷新</button>
+      </div>
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr><th>邀请码</th><th>用量</th><th>状态</th><th>有效期</th><th>备注</th><th>创建</th><th></th></tr></thead>
+          <tbody id="rows"><tr><td colspan="7" class="muted">加载中…</td></tr></tbody>
+        </table>
+      </div>
+      <div class="msg" id="l-msg"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const API = "/admin/api";
+const REGISTER_BASE = location.origin + "/register/";
+const $ = id => document.getElementById(id);
+
+function show(el, kind, text){ el.className = "msg " + kind; el.textContent = text; }
+function clear(el){ el.className = "msg"; el.textContent = ""; }
+
+async function api(method, path, body){
+  const opt = { method, headers:{}, credentials:"same-origin" };
+  if (body !== undefined){ opt.headers["Content-Type"]="application/json"; opt.body=JSON.stringify(body); }
+  const res = await fetch(API + path, opt);
+  let data = null;
+  try { data = await res.json(); } catch(_){}
+  return { ok: res.ok, status: res.status, data };
+}
+
+function fmtTs(sec){ if(!sec) return "—"; const d=new Date(sec*1000); return d.toLocaleString(); }
+function statusOf(c){
+  const now = Math.floor(Date.now()/1000);
+  if(!c.active) return ["已撤销","off"];
+  if(c.expires_at && now >= c.expires_at) return ["已过期","off"];
+  if(c.max_uses && c.uses >= c.max_uses) return ["已用尽","off"];
+  return ["有效","ok"];
+}
+function usageOf(c){ return c.uses + " / " + (c.max_uses ? c.max_uses : "∞"); }
+
+async function copyLink(code){
+  const url = REGISTER_BASE + "?code=" + encodeURIComponent(code);
+  try { await navigator.clipboard.writeText(url); show($("l-msg"),"ok","已复制邀请链接:" + url); }
+  catch(_){ prompt("复制此邀请链接:", url); }
+}
+
+async function revoke(code){
+  if(!confirm("确定撤销邀请码 " + code + " ?")) return;
+  const r = await api("DELETE", "/codes/" + encodeURIComponent(code));
+  if(r.ok || r.status === 204){ await loadCodes(); }
+  else { show($("l-msg"),"err","撤销失败:" + ((r.data&&r.data.error)||r.status)); }
+}
+
+function rowFor(c){
+  const tr = document.createElement("tr");
+  const [st, cls] = statusOf(c);
+  const cells = [
+    ["code", c.code],
+    ["", usageOf(c)],
+    ["", null], // status pill
+    ["", c.expires_at ? fmtTs(c.expires_at) : "永久"],
+    ["", c.note || "—"],
+    ["", fmtTs(c.created_at)],
+  ];
+  cells.forEach(([k,v])=>{ const td=document.createElement("td"); if(k) td.className=k;
+    if(v===null){ const p=document.createElement("span"); p.className="pill "+cls; p.textContent=st; td.appendChild(p); }
+    else td.textContent=v; tr.appendChild(td); });
+  const act = document.createElement("td");
+  act.innerHTML = '<div class="actions"></div>';
+  const copyBtn = document.createElement("button"); copyBtn.className="ghost"; copyBtn.textContent="复制链接"; copyBtn.onclick=()=>copyLink(c.code);
+  const revBtn = document.createElement("button"); revBtn.className="danger"; revBtn.textContent="撤销"; revBtn.disabled = !c.active; revBtn.onclick=()=>revoke(c.code);
+  act.firstChild.appendChild(copyBtn); act.firstChild.appendChild(revBtn);
+  tr.appendChild(act);
+  return tr;
+}
+
+async function loadCodes(){
+  clear($("l-msg"));
+  const r = await api("GET", "/codes");
+  if(!r.ok){ show($("l-msg"),"err","加载失败:" + r.status); return; }
+  const rows = $("rows"); rows.innerHTML = "";
+  if(!r.data.length){ rows.innerHTML = '<tr><td colspan="7" class="muted">还没有邀请码</td></tr>'; return; }
+  r.data.forEach(c => rows.appendChild(rowFor(c)));
+}
+
+async function generate(){
+  clear($("g-msg"));
+  const usesSel = $("g-uses").value;
+  let max_uses = 1;
+  if(usesSel === "0") max_uses = 0;
+  else if(usesSel === "n") max_uses = Math.max(2, parseInt($("g-uses-n").value||"2",10));
+  let ttl_seconds = 0;
+  const ttlSel = $("g-ttl").value;
+  if(ttlSel === "custom") ttl_seconds = Math.max(1, parseInt($("g-ttl-d").value||"1",10)) * 86400;
+  else ttl_seconds = parseInt(ttlSel,10);
+  const note = $("g-note").value.trim();
+  $("g-btn").disabled = true;
+  const r = await api("POST", "/codes", { max_uses, ttl_seconds, note });
+  $("g-btn").disabled = false;
+  if(!r.ok){ show($("g-msg"),"err","生成失败:" + ((r.data&&r.data.error)||r.status)); return; }
+  show($("g-msg"),"ok","已生成:" + r.data.code + "(点列表里的“复制链接”发给对方)");
+  $("g-note").value = "";
+  await loadCodes();
+}
+
+function showPanel(login){ $("login").classList.add("hidden"); $("panel").classList.remove("hidden"); $("who").textContent = login; loadCodes(); }
+function showLogin(){ $("panel").classList.add("hidden"); $("login").classList.remove("hidden"); }
+
+async function doLogin(e){
+  e.preventDefault(); clear($("lg-msg")); $("lg-btn").disabled = true;
+  const r = await api("POST", "/session", { user: $("lg-user").value.trim(), pass: $("lg-pass").value });
+  $("lg-btn").disabled = false;
+  if(r.ok){ $("lg-pass").value=""; showPanel(r.data.login); }
+  else { show($("lg-msg"),"err",(r.data&&r.data.error)||("登录失败:"+r.status)); }
+}
+
+async function doLogout(e){ e.preventDefault(); await api("POST","/logout"); showLogin(); }
+
+// wire UI
+$("g-uses").onchange = () => $("g-uses-n-wrap").classList.toggle("hidden", $("g-uses").value!=="n");
+$("g-ttl").onchange  = () => $("g-ttl-d-wrap").classList.toggle("hidden", $("g-ttl").value!=="custom");
+$("g-btn").onclick = generate;
+$("refresh").onclick = loadCodes;
+$("login").addEventListener("submit", doLogin);
+$("logout").addEventListener("click", doLogout);
+
+// boot: are we already logged in?
+(async () => {
+  const r = await api("GET", "/me");
+  if(r.ok) showPanel(r.data.login); else showLogin();
+})();
+</script>
+</body>
+</html>
