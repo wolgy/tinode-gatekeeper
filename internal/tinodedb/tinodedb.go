@@ -60,11 +60,11 @@ func parseID(id string) (int64, error) {
 func (d *DB) List(ctx context.Context) ([]Account, error) {
 	rows, err := d.pool.Query(ctx, `
 SELECT u.id, COALESCE(a.uname,''), COALESCE(u.public->>'fn',''), u.state,
-       EXTRACT(epoch FROM u.createdat)::bigint,
-       COALESCE(EXTRACT(epoch FROM u.lastseen)::bigint, 0)
+       EXTRACT(epoch FROM u.createdat AT TIME ZONE 'UTC')::bigint,
+       COALESCE(EXTRACT(epoch FROM u.lastseen AT TIME ZONE 'UTC')::bigint, 0)
 FROM users u
 LEFT JOIN auth a ON a.userid = u.id AND a.scheme = 'basic'
-ORDER BY u.createdat`)
+ORDER BY u.createdat, u.id`)
 	if err != nil {
 		return nil, err
 	}
@@ -110,7 +110,10 @@ func (d *DB) SetDisplayName(ctx context.Context, id, fn string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return d.exec(ctx, `UPDATE users SET public=jsonb_set(COALESCE(public::jsonb,'{}'::jsonb),'{fn}',to_jsonb($1::text))::json, updatedat=now() WHERE id=$2`, fn, uid)
+	// The jsonb_typeof guard ensures we only ever set fn on an object (tinode's
+	// public is always an object or null); it prevents jsonb_set from returning
+	// NULL and wiping public should the value ever be a non-object.
+	return d.exec(ctx, `UPDATE users SET public=jsonb_set(COALESCE(public::jsonb,'{}'::jsonb),'{fn}',to_jsonb($1::text))::json, updatedat=now() WHERE id=$2 AND jsonb_typeof(COALESCE(public::jsonb,'{}'::jsonb))='object'`, fn, uid)
 }
 
 func (d *DB) SetPassword(ctx context.Context, id, bcryptHash string) (bool, error) {
