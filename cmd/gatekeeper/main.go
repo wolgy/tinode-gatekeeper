@@ -6,6 +6,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"log"
 	"net"
@@ -20,6 +21,7 @@ import (
 	"github.com/wolgy/tinode-gatekeeper/internal/session"
 	"github.com/wolgy/tinode-gatekeeper/internal/store"
 	"github.com/wolgy/tinode-gatekeeper/internal/tinodeauth"
+	"github.com/wolgy/tinode-gatekeeper/internal/tinodedb"
 	"google.golang.org/grpc"
 )
 
@@ -34,6 +36,7 @@ func main() {
 	tinodeAPIKey := flag.String("tinode-apikey", envOr("TINODE_API_KEY", "AQEAAAABAAD_rAp4DJh05a1HAwFT3A6K"), "tinode API key")
 	sessionTTL := flag.Duration("session-ttl", durationEnv("SESSION_TTL", 12*time.Hour), "admin session lifetime")
 	cookiePath := flag.String("cookie-path", envOr("COOKIE_PATH", "/admin"), "admin session cookie Path")
+	tinodePGDSN := flag.String("tinode-pg-dsn", os.Getenv("TINODE_PG_DSN"), "tinode PostgreSQL DSN (enables account management; empty disables)")
 	flag.Parse()
 
 	if *token == "" {
@@ -46,6 +49,19 @@ func main() {
 	}
 	defer st.Close()
 
+	var accounts tinodedb.AccountStore
+	if *tinodePGDSN != "" {
+		db, err := tinodedb.Open(context.Background(), *tinodePGDSN)
+		if err != nil {
+			log.Fatalf("gatekeeper: connect tinode pg: %v", err)
+		}
+		defer db.Close()
+		accounts = db
+		log.Printf("gatekeeper: account management enabled (tinode pg)")
+	} else {
+		log.Printf("gatekeeper: account management disabled (no TINODE_PG_DSN)")
+	}
+
 	adminSrv := &http.Server{
 		Addr: *adminListen,
 		Handler: admin.New(admin.Config{
@@ -55,6 +71,7 @@ func main() {
 			Sessions:    session.New(*token, *sessionTTL),
 			AdminLogins: strings.Split(*adminLogins, ","),
 			CookiePath:  *cookiePath,
+			Accounts:    accounts,
 		}).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}

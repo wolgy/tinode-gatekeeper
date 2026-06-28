@@ -35,8 +35,8 @@ type Config struct {
 	Token       string // legacy static Bearer (gk-invite); also the HMAC key
 	Auth        tinodeauth.Authenticator
 	Sessions    *session.Manager
-	AdminLogins []string // logins allowed to manage codes
-	CookiePath  string   // cookie Path (matches the Caddy /admin mount)
+	AdminLogins []string              // logins allowed to manage codes
+	CookiePath  string                // cookie Path (matches the Caddy /admin mount)
 	Accounts    tinodedb.AccountStore // optional; nil disables account management
 }
 
