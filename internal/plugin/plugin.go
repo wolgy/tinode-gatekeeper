@@ -21,9 +21,10 @@ import (
 // Store validates and consumes invite codes. Implementations decide everything
 // else (persistence, single-use, expiry, usage limits, admin generation).
 type Store interface {
-	// Redeem checks the code and consumes one use atomically. It returns nil if
-	// the code was valid and consumed, or a non-nil error otherwise.
+	// Redeem checks the code and consumes one use atomically.
 	Redeem(code string) error
+	// RecordRedemption notes which login used which code (best-effort).
+	RecordRedemption(login, code string) error
 }
 
 // Gatekeeper is the Tinode plugin. It acts ONLY on new-account creation.
@@ -65,6 +66,11 @@ func (g *Gatekeeper) FireHose(_ context.Context, req *pbx.ClientReq) (*pbx.Serve
 
 	// Valid: drop the invite-code tag and let registration proceed.
 	acc.Tags = rest
+	if login := basicLogin(acc.GetScheme(), acc.GetSecret()); login != "" {
+		if err := g.store.RecordRedemption(login, code); err != nil {
+			log.Printf("gatekeeper: record redemption (login=%q code=%q): %v", login, code, err)
+		}
+	}
 	log.Printf("gatekeeper: allow (code redeemed) sid=%s", sid)
 	return &pbx.ServerResp{Status: pbx.RespCode_REPLACE, Clmsg: req.GetMsg()}, nil
 }
@@ -101,4 +107,18 @@ func reject(id, text string) *pbx.ServerResp {
 			},
 		},
 	}
+}
+
+// basicLogin extracts the normalized login from a basic-scheme {acc} secret
+// ("login:password"). Returns "" for non-basic or unparseable secrets.
+func basicLogin(scheme string, secret []byte) string {
+	if scheme != "basic" {
+		return ""
+	}
+	s := string(secret)
+	i := strings.Index(s, ":")
+	if i <= 0 {
+		return ""
+	}
+	return strings.ToLower(s[:i])
 }
