@@ -60,7 +60,8 @@ type Store interface {
 	// List returns all codes, newest first.
 	List() ([]*Code, error)
 	// RecordRedemption notes that `login` registered using invite `code`
-	// (first write per login wins). login should already be normalized.
+	// (first write per login wins). login must already be lower-cased (as
+	// basicLogin returns it); the store does not transform it. code is normalized.
 	RecordRedemption(login, code string) error
 	// RedemptionMap returns login→code for all recorded redemptions.
 	RedemptionMap() (map[string]string, error)
