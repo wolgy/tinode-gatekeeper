@@ -245,6 +245,8 @@ let CURRENT_LOGIN = "";
 function switchTab(which){
   $("tab-codes").classList.toggle("hidden", which!=="codes");
   $("tab-accounts").classList.toggle("hidden", which!=="accounts");
+  $("tabbtn-codes").className = which==="codes" ? "" : "ghost";       // active tab = solid
+  $("tabbtn-accounts").className = which==="accounts" ? "" : "ghost";
   if(which==="accounts") loadAccounts(); else loadCodes();
 }
 
@@ -255,8 +257,8 @@ async function acctAction(id, kind, label){
   if(kind==="enable")       r = await api("POST", "/accounts/"+id+"/state", {state:"ok"});
   else if(kind==="suspend") r = await api("POST", "/accounts/"+id+"/state", {state:"suspended"});
   else if(kind==="delete")  r = await api("POST", "/accounts/"+id+"/state", {state:"deleted"});
-  else if(kind==="rename"){ const fn=prompt("新的显示名:"); if(fn===null) return; r = await api("POST","/accounts/"+id+"/displayname",{fn:fn.trim()}); }
-  else if(kind==="passwd"){ const pw=prompt("新密码(至少6位):"); if(pw===null) return; r = await api("POST","/accounts/"+id+"/password",{password:pw}); }
+  else if(kind==="rename"){ const fn=prompt("新的显示名:"); if(fn===null) return; const t=fn.trim(); if(!t){ show($("acct-msg"),"err","显示名不能为空"); return; } r = await api("POST","/accounts/"+id+"/displayname",{fn:t}); }
+  else if(kind==="passwd"){ const pw=prompt("新密码(至少6位):"); if(pw===null) return; if(pw.length<6){ show($("acct-msg"),"err","密码至少 6 位"); return; } r = await api("POST","/accounts/"+id+"/password",{password:pw}); }
   if(r && r.ok){ show($("acct-msg"),"ok",label+"成功"); loadAccounts(); }
   else { show($("acct-msg"),"err",label+"失败:"+((r&&r.data&&r.data.error)||(r&&r.status)||"")); }
 }
