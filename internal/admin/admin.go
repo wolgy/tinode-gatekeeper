@@ -5,6 +5,7 @@
 package admin
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/subtle"
 	"encoding/json"
@@ -15,9 +16,12 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/crypto/bcrypt"
+
 	"github.com/wolgy/tinode-gatekeeper/internal/session"
 	"github.com/wolgy/tinode-gatekeeper/internal/store"
 	"github.com/wolgy/tinode-gatekeeper/internal/tinodeauth"
+	"github.com/wolgy/tinode-gatekeeper/internal/tinodedb"
 )
 
 // Unambiguous alphabet for generated codes (no 0/O/1/I/L).
@@ -33,6 +37,7 @@ type Config struct {
 	Sessions    *session.Manager
 	AdminLogins []string // logins allowed to manage codes
 	CookiePath  string   // cookie Path (matches the Caddy /admin mount)
+	Accounts    tinodedb.AccountStore // optional; nil disables account management
 }
 
 // Server is the admin HTTP API.
@@ -44,6 +49,7 @@ type Server struct {
 	admins     map[string]bool
 	cookiePath string
 	limiter    *limiter
+	accounts   tinodedb.AccountStore
 }
 
 // New builds the admin server.
@@ -67,6 +73,7 @@ func New(cfg Config) *Server {
 		admins:     admins,
 		cookiePath: path,
 		limiter:    newLimiter(5, time.Minute),
+		accounts:   cfg.Accounts,
 	}
 }
 
@@ -81,6 +88,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/codes", s.authAny(s.create))
 	mux.HandleFunc("GET /api/codes", s.authAny(s.list))
 	mux.HandleFunc("DELETE /api/codes/{code}", s.authAny(s.revoke))
+	mux.HandleFunc("GET /api/accounts", s.authAny(s.listAccounts))
+	mux.HandleFunc("POST /api/accounts/{id}/state", s.authAny(s.setAccountState))
+	mux.HandleFunc("POST /api/accounts/{id}/displayname", s.authAny(s.setAccountName))
+	mux.HandleFunc("POST /api/accounts/{id}/password", s.authAny(s.setAccountPassword))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	return mux
 }
@@ -269,6 +280,185 @@ func (s *Server) revoke(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeErr(w, http.StatusInternalServerError, err.Error())
 	}
+}
+
+// ---- account management ----
+
+func stateLabel(s int16) string {
+	switch s {
+	case 0:
+		return "正常"
+	case 10:
+		return "已停用"
+	case 20:
+		return "已删除"
+	default:
+		return "未知"
+	}
+}
+
+type accountRow struct {
+	ID         string `json:"id"`
+	Login      string `json:"login"`
+	Fn         string `json:"fn"`
+	State      int16  `json:"state"`
+	StateLabel string `json:"state_label"`
+	Code       string `json:"code"`
+	Created    int64  `json:"created"`
+	LastSeen   int64  `json:"last_seen"`
+}
+
+func (s *Server) listAccounts(w http.ResponseWriter, r *http.Request) {
+	if s.accounts == nil {
+		writeErr(w, http.StatusNotImplemented, "account management not enabled")
+		return
+	}
+	accts, err := s.accounts.List(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "tinode db error")
+		return
+	}
+	codes, err := s.store.RedemptionMap()
+	if err != nil {
+		codes = map[string]string{}
+	}
+	out := make([]accountRow, 0, len(accts))
+	for _, a := range accts {
+		out = append(out, accountRow{
+			ID: a.ID, Login: a.Login, Fn: a.Fn, State: a.State,
+			StateLabel: stateLabel(a.State), Code: codes[a.Login],
+			Created: a.Created, LastSeen: a.LastSeen,
+		})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// loginForID resolves a numeric id to its login (for the admin-protection rule).
+func (s *Server) loginForID(ctx context.Context, id string) (string, bool, error) {
+	accts, err := s.accounts.List(ctx)
+	if err != nil {
+		return "", false, err
+	}
+	for _, a := range accts {
+		if a.ID == id {
+			return a.Login, true, nil
+		}
+	}
+	return "", false, nil
+}
+
+func (s *Server) setAccountState(w http.ResponseWriter, r *http.Request) {
+	if s.accounts == nil {
+		writeErr(w, http.StatusNotImplemented, "account management not enabled")
+		return
+	}
+	id := r.PathValue("id")
+	var req struct {
+		State string `json:"state"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	var st int16
+	switch req.State {
+	case "ok":
+		st = 0
+	case "suspended":
+		st = 10
+	case "deleted":
+		st = 20
+	default:
+		writeErr(w, http.StatusBadRequest, "invalid state (ok|suspended|deleted)")
+		return
+	}
+	if st != 0 {
+		login, found, err := s.loginForID(r.Context(), id)
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, "tinode db error")
+			return
+		}
+		if !found {
+			writeErr(w, http.StatusNotFound, "account not found")
+			return
+		}
+		if s.admins[strings.ToLower(login)] {
+			writeErr(w, http.StatusConflict, "管理员账号不可停用/删除")
+			return
+		}
+	}
+	found, err := s.accounts.SetState(r.Context(), id, st)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "tinode db error")
+		return
+	}
+	if !found {
+		writeErr(w, http.StatusNotFound, "account not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) setAccountName(w http.ResponseWriter, r *http.Request) {
+	if s.accounts == nil {
+		writeErr(w, http.StatusNotImplemented, "account management not enabled")
+		return
+	}
+	var req struct {
+		Fn string `json:"fn"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	req.Fn = strings.TrimSpace(req.Fn)
+	if n := len([]rune(req.Fn)); n < 1 || n > 60 {
+		writeErr(w, http.StatusBadRequest, "显示名需 1–60 字")
+		return
+	}
+	found, err := s.accounts.SetDisplayName(r.Context(), r.PathValue("id"), req.Fn)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "tinode db error")
+		return
+	}
+	if !found {
+		writeErr(w, http.StatusNotFound, "account not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) setAccountPassword(w http.ResponseWriter, r *http.Request) {
+	if s.accounts == nil {
+		writeErr(w, http.StatusNotImplemented, "account management not enabled")
+		return
+	}
+	var req struct {
+		Password string `json:"password"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if len([]rune(req.Password)) < 6 {
+		writeErr(w, http.StatusBadRequest, "密码至少 6 位")
+		return
+	}
+	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "hash error")
+		return
+	}
+	found, err := s.accounts.SetPassword(r.Context(), r.PathValue("id"), string(hash))
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "tinode db error")
+		return
+	}
+	if !found {
+		writeErr(w, http.StatusNotFound, "account not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 // ---- helpers ----
