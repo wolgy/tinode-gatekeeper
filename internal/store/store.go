@@ -59,6 +59,11 @@ type Store interface {
 	Get(code string) (*Code, error)
 	// List returns all codes, newest first.
 	List() ([]*Code, error)
+	// RecordRedemption notes that `login` registered using invite `code`
+	// (first write per login wins). login should already be normalized.
+	RecordRedemption(login, code string) error
+	// RedemptionMap returns login→code for all recorded redemptions.
+	RedemptionMap() (map[string]string, error)
 	// Close releases resources.
 	Close() error
 }

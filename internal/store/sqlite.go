@@ -21,6 +21,11 @@ CREATE TABLE IF NOT EXISTS codes (
   active     INTEGER NOT NULL DEFAULT 1,
   created_at INTEGER NOT NULL,
   note       TEXT    NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS redemptions (
+  login       TEXT    PRIMARY KEY,
+  code        TEXT    NOT NULL,
+  redeemed_at INTEGER NOT NULL
 );`
 
 // NewSQLite opens (and migrates) a SQLite-backed store at path.
@@ -123,6 +128,31 @@ func (s *SQLite) List() ([]*Code, error) {
 		out = append(out, c)
 	}
 	return out, rows.Err()
+}
+
+func (s *SQLite) RecordRedemption(login, code string) error {
+	_, err := s.db.Exec(
+		`INSERT INTO redemptions (login, code, redeemed_at) VALUES (?, ?, ?)
+		 ON CONFLICT(login) DO NOTHING`,
+		login, Normalize(code), now())
+	return err
+}
+
+func (s *SQLite) RedemptionMap() (map[string]string, error) {
+	rows, err := s.db.Query(`SELECT login, code FROM redemptions`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	m := make(map[string]string)
+	for rows.Next() {
+		var login, code string
+		if err := rows.Scan(&login, &code); err != nil {
+			return nil, err
+		}
+		m[login] = code
+	}
+	return m, rows.Err()
 }
 
 func (s *SQLite) Close() error { return s.db.Close() }

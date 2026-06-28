@@ -7,12 +7,18 @@ import (
 
 // Memory is a thread-safe in-memory Store (tests, development).
 type Memory struct {
-	mu    sync.Mutex
-	codes map[string]*Code
+	mu          sync.Mutex
+	codes       map[string]*Code
+	redemptions map[string]string
 }
 
 // NewMemory returns an empty in-memory store.
-func NewMemory() *Memory { return &Memory{codes: make(map[string]*Code)} }
+func NewMemory() *Memory {
+	return &Memory{
+		codes:       make(map[string]*Code),
+		redemptions: make(map[string]string),
+	}
+}
 
 func (m *Memory) Redeem(code string) error {
 	code = Normalize(code)
@@ -74,6 +80,25 @@ func (m *Memory) List() ([]*Code, error) {
 		out = append(out, &cp)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt > out[j].CreatedAt })
+	return out, nil
+}
+
+func (m *Memory) RecordRedemption(login, code string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.redemptions[login]; !ok { // first write wins
+		m.redemptions[login] = Normalize(code)
+	}
+	return nil
+}
+
+func (m *Memory) RedemptionMap() (map[string]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make(map[string]string, len(m.redemptions))
+	for k, v := range m.redemptions {
+		out[k] = v
+	}
 	return out, nil
 }
 
