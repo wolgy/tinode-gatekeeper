@@ -63,6 +63,12 @@
       <div class="muted">已登录:<b id="who"></b> · <a href="#" id="logout">退出</a></div>
     </div>
 
+    <div class="tabs" style="display:flex; gap:8px; margin:10px 0 16px;">
+      <button class="ghost" id="tabbtn-codes" type="button">邀请码</button>
+      <button class="ghost" id="tabbtn-accounts" type="button">账号</button>
+    </div>
+
+    <div id="tab-codes">
     <div class="card">
       <h2>生成邀请码</h2>
       <div class="row">
@@ -116,6 +122,23 @@
         </table>
       </div>
       <div class="msg" id="l-msg"></div>
+    </div>
+    </div><!-- /tab-codes -->
+
+    <div id="tab-accounts" class="hidden">
+      <div class="card">
+        <div class="topbar">
+          <h2 style="margin:0">所有账号</h2>
+          <button class="ghost" id="acct-refresh" type="button">刷新</button>
+        </div>
+        <div style="overflow-x:auto">
+          <table>
+            <thead><tr><th>登录名</th><th>显示名</th><th>状态</th><th>注册邀请码</th><th>注册时间</th><th>最近上线</th><th>操作</th></tr></thead>
+            <tbody id="acct-rows"><tr><td colspan="7" class="muted">加载中…</td></tr></tbody>
+          </table>
+        </div>
+        <div class="msg" id="acct-msg"></div>
+      </div>
     </div>
   </div>
 </div>
@@ -213,8 +236,66 @@ async function generate(){
   await loadCodes();
 }
 
-function showPanel(login){ $("login").classList.add("hidden"); $("panel").classList.remove("hidden"); $("who").textContent = login; loadCodes(); }
+function showPanel(login){ $("login").classList.add("hidden"); $("panel").classList.remove("hidden"); $("who").textContent = login; CURRENT_LOGIN = login; switchTab("codes"); }
 function showLogin(){ $("panel").classList.add("hidden"); $("login").classList.remove("hidden"); }
+
+// ---- accounts tab ----
+let CURRENT_LOGIN = "";
+
+function switchTab(which){
+  $("tab-codes").classList.toggle("hidden", which!=="codes");
+  $("tab-accounts").classList.toggle("hidden", which!=="accounts");
+  if(which==="accounts") loadAccounts(); else loadCodes();
+}
+
+function acctStatusCls(state){ return state===0 ? "ok" : "off"; }
+
+async function acctAction(id, kind, label){
+  let r;
+  if(kind==="enable")       r = await api("POST", "/accounts/"+id+"/state", {state:"ok"});
+  else if(kind==="suspend") r = await api("POST", "/accounts/"+id+"/state", {state:"suspended"});
+  else if(kind==="delete")  r = await api("POST", "/accounts/"+id+"/state", {state:"deleted"});
+  else if(kind==="rename"){ const fn=prompt("新的显示名:"); if(fn===null) return; r = await api("POST","/accounts/"+id+"/displayname",{fn:fn.trim()}); }
+  else if(kind==="passwd"){ const pw=prompt("新密码(至少6位):"); if(pw===null) return; r = await api("POST","/accounts/"+id+"/password",{password:pw}); }
+  if(r && r.ok){ show($("acct-msg"),"ok",label+"成功"); loadAccounts(); }
+  else { show($("acct-msg"),"err",label+"失败:"+((r&&r.data&&r.data.error)||(r&&r.status)||"")); }
+}
+
+function acctRow(a){
+  const tr=document.createElement("tr");
+  // The server enforces the full admin allowlist (409); the UI only knows the
+  // currently-logged-in admin, so it just disables the obvious self-lockout.
+  const protectedAcct = !!(a.login && a.login===CURRENT_LOGIN);
+  const cells=[a.login||"—", a.fn||"—", null, a.code||"—",
+    a.created?new Date(a.created*1000).toLocaleDateString():"—",
+    a.last_seen?new Date(a.last_seen*1000).toLocaleString():"—"];
+  cells.forEach(v=>{ const td=document.createElement("td");
+    if(v===null){ const p=document.createElement("span"); p.className="pill "+acctStatusCls(a.state); p.textContent=a.state_label; td.appendChild(p); }
+    else td.textContent=v; tr.appendChild(td); });
+  const act=document.createElement("td"); const box=document.createElement("div"); box.className="actions"; act.appendChild(box);
+  function btn(text, cls, kind, confirmMsg, disabled){
+    const b=document.createElement("button"); b.className=cls; b.textContent=text; b.disabled=!!disabled;
+    b.onclick=()=>{ if(confirmMsg && !confirm(confirmMsg)) return; acctAction(a.id, kind, text); };
+    box.appendChild(b);
+  }
+  if(a.state===0) btn("停用","danger","suspend","确定停用 "+a.login+" ?", protectedAcct);
+  else            btn("启用","ghost","enable",null,false);
+  btn("改名","ghost","rename",null,false);
+  btn("重置密码","ghost","passwd","为 "+a.login+" 重置密码?",false);
+  btn("删除","danger","delete","确定软删除 "+a.login+" ?(置为已删除,可恢复)", protectedAcct);
+  tr.appendChild(act);
+  return tr;
+}
+
+async function loadAccounts(){
+  clear($("acct-msg"));
+  const r = await api("GET","/accounts");
+  const rows=$("acct-rows"); rows.innerHTML="";
+  if(r.status===501){ rows.innerHTML='<tr><td colspan="7" class="muted">账号管理未启用(未配置 TINODE_PG_DSN)</td></tr>'; return; }
+  if(!r.ok){ show($("acct-msg"),"err","加载失败:"+r.status); return; }
+  if(!r.data || !r.data.length){ rows.innerHTML='<tr><td colspan="7" class="muted">没有账号</td></tr>'; return; }
+  r.data.forEach(a=>rows.appendChild(acctRow(a)));
+}
 
 async function doLogin(e){
   e.preventDefault(); clear($("lg-msg")); $("lg-btn").disabled = true;
@@ -233,6 +314,9 @@ $("g-btn").onclick = generate;
 $("refresh").onclick = loadCodes;
 $("login").addEventListener("submit", doLogin);
 $("logout").addEventListener("click", doLogout);
+$("tabbtn-codes").onclick = ()=>switchTab("codes");
+$("tabbtn-accounts").onclick = ()=>switchTab("accounts");
+$("acct-refresh").onclick = loadAccounts;
 
 // boot: are we already logged in?
 (async () => {
