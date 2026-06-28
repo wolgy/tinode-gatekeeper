@@ -167,3 +167,46 @@ func TestAccounts_Rename_OK(t *testing.T) {
 		t.Fatalf("rename: code=%d name=%q", rec.Code, fa.names["200"])
 	}
 }
+
+func TestAccounts_Rename_BoundaryRejected(t *testing.T) {
+	srv := acctServer(sampleAccounts())
+	for _, body := range []string{`{"fn":""}`, `{"fn":"   "}`, `{"fn":"` + strings.Repeat("x", 61) + `"}`} {
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, bearer("POST", "/api/accounts/200/displayname", body))
+		if rec.Code != 400 {
+			t.Fatalf("fn %q want 400, got %d", body, rec.Code)
+		}
+	}
+}
+
+// Re-enabling an admin account (state=ok) must be allowed — the protection only
+// blocks suspend/delete, otherwise a suspended admin could never be restored.
+func TestAccounts_EnableAdmin_Allowed(t *testing.T) {
+	fa := sampleAccounts()
+	fa.list[0].State = 10 // ken currently suspended
+	srv := acctServer(fa)
+	rec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(rec, bearer("POST", "/api/accounts/100/state", `{"state":"ok"}`))
+	if rec.Code != 200 {
+		t.Fatalf("re-enabling admin ken must be 200, got %d", rec.Code)
+	}
+}
+
+// Every account endpoint must return 501 when account management is disabled.
+func TestAccounts_AllEndpointsDisabledWhenNil(t *testing.T) {
+	srv := New(Config{Store: store.NewMemory(), Token: "tok", Auth: &fakeAuth{},
+		Sessions: session.New("tok", time.Hour), AdminLogins: []string{"ken"}, CookiePath: "/admin"})
+	cases := []struct{ method, path, body string }{
+		{"GET", "/api/accounts", ""},
+		{"POST", "/api/accounts/200/state", `{"state":"suspended"}`},
+		{"POST", "/api/accounts/200/displayname", `{"fn":"x"}`},
+		{"POST", "/api/accounts/200/password", `{"password":"longenough"}`},
+	}
+	for _, c := range cases {
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, bearer(c.method, c.path, c.body))
+		if rec.Code != 501 {
+			t.Fatalf("%s %s disabled want 501, got %d", c.method, c.path, rec.Code)
+		}
+	}
+}
